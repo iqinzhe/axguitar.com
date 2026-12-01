@@ -10,14 +10,8 @@
   <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16x16.png">
   <link rel="manifest" href="/icons/manifest.json">
  <link href="css/main.css" rel="stylesheet"/>
-  <!-- 引入EmailJS SDK -->
-  <script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
-  <script type="text/javascript">
-    // 初始化EmailJS - ID保持不变
-    (function() {
-      emailjs.init('9mFxGUlwnnrz5WbL7');
-    })();
-  </script>
+  <!-- 邮件发送模块（直接调用 EmailJS 接口，不依赖 CDN 上的 SDK） -->
+  <script src="js/mail.js" defer></script>
   <style>
     /* Main Content */
     .page-content {
@@ -73,18 +67,17 @@
     }
 
     .submit-btn {
-      background: rgba(255,255,255,0.12);
-      color: white;
+      background: #28a745;
+      color: #fff;
       border: none;
-      padding: 10px 20px;
+      padding: 10px 24px;
       border-radius: 4px;
+      font-size: 1rem;
       cursor: pointer;
-      transition: background 0.3s;
+      transition: background 0.3s, opacity 0.3s;
     }
-
-    .submit-btn:hover {
-      background: rgba(255,255,255,0.12);
-    }
+    .submit-btn:hover { background: #218838; }
+    .submit-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
     /* 表单状态提示 */
     .form-message {
@@ -100,9 +93,17 @@
     }
     
     .form-message.error {
+      background: rgba(255, 70, 70, 0.28);
+      display: block;
+    }
+
+    .form-message.sending {
       background: rgba(255, 255, 255, 0.12);
       display: block;
     }
+
+    .form-message { white-space: pre-line; }   /* 让提示里的换行生效 */
+    .optional { opacity: 0.6; font-size: 0.85em; }
 
     /* 社交媒体图标 */
     .social-media {
@@ -131,78 +132,14 @@
       transform: scale(1.1);
     }
 
-    /* 汉堡菜单样式 */
-    .menu {
-      display: none;
-      position: absolute;
-      top: 100%;
-      left: 0;
-      width: 100%;
-      background: rgba(0, 0, 0, 0.9);
-      z-index: 1000;
-    }
+    /* 蜜罐：给机器人看的隐藏字段，真人看不到也不会填 */
+    .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
-    .menu--open {
-      display: block;
-    }
+    /* 汉堡菜单样式已统一放在 css/main.css，这里不再重复定义
+       （原来这里的 .menu / body{padding-top:70px} 会覆盖 main.css，导致本页菜单和其他页面不一致、内容被顶栏遮挡） */
 
-    .menu__button--active {
-      background: rgba(255,255,255,0.2);
-    }
-
-    .menu__list {
-      list-style: none;
-      padding: 0;
-      margin: 0;
-    }
-
-    .menu__item {
-      border-bottom: 1px solid rgba(255,255,255,0.1);
-    }
-
-    .menu__link {
-      display: block;
-      padding: 15px 20px;
-      color: white;
-      text-decoration: none;
-      transition: background 0.3s;
-    }
-
-    .menu__link:hover {
-      background: rgba(255,255,255,0.1);
-    }
-
-    /* Responsive */
     @media (min-width: 768px) {
-      body { padding-top: 70px; }
-      .site-topbar { padding: 15px 8%; height: 60px; }
-      .topbar__logo { height: 35px; }
       .page-content { padding: 30px 8%; }
-      
-      /* 在较大屏幕上隐藏汉堡菜单按钮，显示水平菜单 */
-      .menu__button {
-        display: none;
-      }
-      
-      .menu {
-        display: flex;
-        position: static;
-        background: transparent;
-        width: auto;
-      }
-      
-      .menu__list {
-        display: flex;
-        gap: 20px;
-      }
-      
-      .menu__item {
-        border-bottom: none;
-      }
-      
-      .menu__link {
-        padding: 5px 10px;
-      }
     }
   </style>
 </head>
@@ -271,28 +208,39 @@
     
     <div class="contact-form">
       <h2>发送消息</h2>
-      <form id="contactForm">
-        <!-- 新增：预约类型隐藏字段 -->
+      <form id="contactForm" novalidate>
+        <!-- 预约类型隐藏字段：从「活动页 → 预约参加」跳转过来时，由下方脚本根据 ?appointment= 参数自动填入 -->
         <input type="hidden" id="appointmentType" name="appointment_type" value="">
-        
+
+        <!-- 蜜罐字段：机器人会自动填写，真人看不到；一旦有内容就不真正发送 -->
+        <div class="hp" aria-hidden="true">
+          <label>网址<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+        </div>
+
         <div class="form-group">
           <label for="name">您的姓名</label>
-          <input type="text" id="name" name="name" class="form-control" required>
+          <input type="text" id="name" name="name" class="form-control" required maxlength="50" autocomplete="name">
         </div>
         <div class="form-group">
           <label for="phone">联系电话</label>
-          <input type="tel" id="phone" name="phone" class="form-control" required>
+          <input type="tel" id="phone" name="phone" class="form-control" required
+                 pattern="[0-9+ \-]{6,20}" title="请输入 6-20 位电话号码，可包含 + 、空格和 -"
+                 placeholder="例如: +62 812345678" autocomplete="tel">
+        </div>
+        <div class="form-group">
+          <label for="email">电子邮箱 <span class="optional">（选填，方便我们回复您）</span></label>
+          <input type="email" id="email" name="email" class="form-control" maxlength="100" autocomplete="email">
         </div>
         <div class="form-group">
           <label for="subject">主题</label>
-          <input type="text" id="subject" name="subject" class="form-control">
+          <input type="text" id="subject" name="subject" class="form-control" maxlength="100">
         </div>
         <div class="form-group">
           <label for="message">留言内容</label>
-          <textarea id="message" name="message" class="form-control" required></textarea>
+          <textarea id="message" name="message" class="form-control" required maxlength="2000"></textarea>
         </div>
-        <button type="submit" class="submit-btn" style="margin-left:20px;padding:8px 16px;background:#28a745;color:#fff;border:none;border-radius:4px;cursor:pointer;">发送消息</button>
-        <div id="formMessage" class="form-message"></div>
+        <button type="submit" class="submit-btn" id="submitBtn">发送消息</button>
+        <div id="formMessage" class="form-message" role="status" aria-live="polite"></div>
       </form>
     </div>
     
@@ -313,48 +261,101 @@
 <script src="/js/main.js"></script>
 
   <script>
-    // 等待DOM加载完成
-    document.addEventListener('DOMContentLoaded', function() {
-      // 获取URL参数
-      const urlParams = new URLSearchParams(window.location.search);
-      const appointment = urlParams.get('appointment');
-      
-      // 如果有预约参数，设置隐藏字段的值
+    /**
+     * 联系表单提交逻辑
+     * 流程：校验 → 防重复/防机器人 → 通过 AXMail 调用 EmailJS → 显示成功/失败（失败时给出具体原因）
+     */
+    document.addEventListener('DOMContentLoaded', function () {
+      var form = document.getElementById('contactForm');
+      var box = document.getElementById('formMessage');
+      var btn = document.getElementById('submitBtn');
+      var sending = false;       // 正在发送中，防止连点重复提交
+      var lastSentAt = 0;        // 上次成功发送的时间，30 秒内不允许再发
+
+      // ---- 1. 读取 URL 参数：从活动页「预约」跳转过来时，自动填入预约类型和主题 ----
+      var appointment = new URLSearchParams(location.search).get('appointment');
       if (appointment) {
+        appointment = appointment.slice(0, 80);
         document.getElementById('appointmentType').value = appointment;
-        
-        // 自动填充主题
-        const subjectField = document.getElementById('subject');
-        if (subjectField && !subjectField.value) {
-          subjectField.value = '预约咨询：' + appointment;
-        }
+        var subjectField = document.getElementById('subject');
+        if (!subjectField.value) subjectField.value = '预约咨询：' + appointment;
       }
-      
-      // 获取表单元素
-      const contactForm = document.getElementById('contactForm');
-      const formMessage = document.getElementById('formMessage');
-      
-      // 添加表单提交事件监听器
-      contactForm.addEventListener('submit', function(event) {
-        event.preventDefault(); // 阻止表单默认提交行为
-        
-        // 显示发送中状态
-        formMessage.textContent = '发送中...';
-        formMessage.className = 'form-message';
-        formMessage.style.display = 'block';
-        
-        // 使用EmailJS发送邮件
-        emailjs.sendForm('service_6q2tc8m', 'template_4wq6nho', this)
-          .then(function(response) {
-            // 发送成功
-            formMessage.textContent = '消息已成功发送！我们会尽快回复您。';
-            formMessage.className = 'form-message success';
-            contactForm.reset(); // 重置表单
-          }, function(error) {
-            // 发送失败
-            formMessage.textContent = '发送失败，请稍后再试或直接通过邮件联系我们。';
-            formMessage.className = 'form-message error';
-            console.error('EmailJS发送失败:', error);
+
+      // ---- 2. 提示框 ----
+      function showMessage(text, type) {
+        box.textContent = text;                       // 用 textContent，避免把文字当 HTML 执行
+        box.className = 'form-message ' + type;      // sending / success / error
+      }
+
+      // ---- 3. 提交 ----
+      form.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (sending) return;
+
+        // 浏览器自带校验（必填项、电话格式、邮箱格式）
+        if (!form.checkValidity()) {
+          form.reportValidity();
+          return;
+        }
+
+        var f = form.elements;
+
+        // 蜜罐有内容 = 机器人：假装成功，但不真正发送
+        if (f.website.value) {
+          showMessage('消息已成功发送！我们会尽快回复您。', 'success');
+          form.reset();
+          return;
+        }
+
+        // 30 秒内不重复发送
+        if (Date.now() - lastSentAt < 30000) {
+          showMessage('您刚刚已经发送过消息，请稍候再试。', 'error');
+          return;
+        }
+
+        // 邮件组件没加载出来（js/mail.js 加载失败）
+        if (typeof AXMail === 'undefined') {
+          showMessage('邮件组件加载失败，请刷新页面重试，或直接通过邮件联系我们。', 'error');
+          return;
+        }
+
+        var name = f.name.value.trim();
+        var email = f.email.value.trim();
+
+        // 变量名要和 EmailJS 模板（template_4wq6nho）里的 {{变量}} 一致。
+        // 同一个内容我提供了几个常见的别名（name / from_name、email / reply_to），模板用哪个都能取到。
+        var params = {
+          name: name,
+          from_name: name,
+          phone: f.phone.value.trim(),
+          email: email,
+          from_email: email,
+          reply_to: email,
+          subject: f.subject.value.trim() || ('网站留言（来自 ' + name + '）'),
+          message: f.message.value.trim(),
+          appointment_type: f.appointment_type.value,
+          time: new Date().toLocaleString('zh-CN')
+        };
+
+        sending = true;
+        btn.disabled = true;
+        btn.textContent = '发送中…';
+        showMessage('发送中…', 'sending');
+
+        AXMail.send('contact', params)
+          .then(function () {
+            lastSentAt = Date.now();
+            showMessage('消息已成功发送！我们会尽快回复您。', 'success');
+            form.reset();
+          })
+          .catch(function (err) {
+            // 失败：显示具体原因（而不是笼统的「发送失败」），表单内容保留，方便重试
+            showMessage(AXMail.format(err), 'error');
+          })
+          .then(function () {
+            sending = false;
+            btn.disabled = false;
+            btn.textContent = '发送消息';
           });
       });
     });

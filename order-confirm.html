@@ -8,14 +8,14 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16x16.png">
   <link rel="manifest" href="/icons/manifest.json">
-  <link href="css/main.css" rel="stylesheet"/></head>
+  <link href="css/main.css" rel="stylesheet"/>
   
   <style>
     main { 
-      flex: 1; 
+      flex: 1 0 auto; width: 100%; 
       padding: 20px; 
       max-width: 800px; 
-      margin: 80px auto 40px; 
+      margin: 12px auto 40px; 
     }
     
     .confirm-box { 
@@ -199,109 +199,99 @@
 </footer>
 <script src="/js/main.js"></script>
 
-  <script src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
   <script>
-      
-      // 返回顶部功能
-      const footerToTop = document.getElementById('footerToTop');
-      if (footerToTop) {
-        footerToTop.addEventListener('click', function() {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        });
+    /**
+     * 订单确认页
+     *
+     * 原脚本的问题（已修复）：
+     *  1. 脚本末尾多了一个 "});"，整段脚本语法错误 → 订单号、表格、复制按钮、发邮件全部不执行，页面一片空白。
+     *  2. 订单号在每次打开/刷新页面时重新随机生成，而且每次打开都会再发一封邮件，刷新一次就多一封、编号还不一样。
+     *  3. 用 innerHTML 把网址参数直接写进页面，别人构造一个链接就能在你的页面里执行脚本（XSS）。
+     *  4. 页面里没有的 receiverName 字段占位、"收货人/订购人" 名称对不上。
+     *
+     * 现在：邮件在订购页提交时就已经发送，本页只负责「展示」订单（数据来自 sessionStorage），
+     *       不再发邮件，所以刷新、返回、重复打开都不会重复发送。
+     */
+    (function () {
+      var orderIdEl = document.getElementById('orderId');
+      var customerTable = document.getElementById('customerInfo');
+      var orderTable = document.getElementById('orderInfo');
+
+      // 读取订购页保存的订单
+      var order = null;
+      try { order = JSON.parse(sessionStorage.getItem('axOrder') || 'null'); } catch (e) { order = null; }
+
+      var idFromUrl = new URLSearchParams(location.search).get('id');
+
+      // 往表格里加一行（全程 textContent，不会执行任何 HTML）
+      function addRow(table, label, value, extra) {
+        var tr = document.createElement('tr');
+        var th = document.createElement('th'); th.textContent = label;
+        var td = document.createElement('td');
+        var span = document.createElement('span'); span.textContent = value;
+        if (extra) span.id = extra;
+        td.appendChild(span);
+        tr.appendChild(th); tr.appendChild(td);
+        table.appendChild(tr);
+        return td;
       }
 
-      // 初始化EmailJS
-      emailjs.init("9mFxGUlwnnrz5WbL7");
-      
-      // 订单编号
-      function generateOrderId() {
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = String(now.getMonth()+1).padStart(2, '0');
-        const day = String(now.getDate()).padStart(2, '0');
-        const rand = Math.floor(Math.random() * 900 + 100);
-        return `AX${year}${month}${day}-${rand}`;
-      }
-      
-      document.getElementById("orderId").textContent = "订单编号：" + generateOrderId();
-
-      // 获取URL参数
-      const urlParams = new URLSearchParams(window.location.search);
-      const customerInfoTable = document.getElementById('customerInfo');
-      const orderInfoTable = document.getElementById('orderInfo');
-
-      const customerFields = ["customerName","phone","receiverName","province","city","town","street","number"];
-      const orderFields = ["product","quantity","customization","notes","orderTime"];
-
-      function translateField(key) {
-        const map = {
-          customerName:"订购人姓名", phone:"联系电话",
-          receiverName:"收货人姓名", province:"省", city:"市/县",
-          town:"乡/镇", street:"街道", number:"门牌号",
-          product:"产品型号", quantity:"数量", customization:"改造定制需求",
-          notes:"订单备注", orderTime:"下单时间"
-        };
-        return map[key] || key;
+      function showEmpty(table, text) {
+        table.textContent = '';
+        var tr = document.createElement('tr');
+        var td = document.createElement('td');
+        td.colSpan = 2; td.textContent = text;
+        tr.appendChild(td); table.appendChild(tr);
       }
 
-      function renderTable(table, fields, type) {
-        let html = "";
-        fields.forEach(f => {
-          const value = urlParams.get(f);
-          if (value) html += `<tr><th>${translateField(f)}</th><td>${value}</td></tr>`;
-        });
-
-        if (type === "customer") {
-          const addr = [urlParams.get("province"), urlParams.get("city"), urlParams.get("town"), urlParams.get("street"), urlParams.get("number")]
-            .filter(Boolean).join("");
-          if (addr) {
-            html += `<tr><th>完整收货地址</th>
-              <td>
-                <span id="fullAddress">${addr}</span>
-                <button class="btn-copy" onclick="copyAddress()">复制</button>
-              </td></tr>`;
-          }
+      if (!order) {
+        // 没有订单数据：直接打开了本页，或浏览器禁用了 sessionStorage
+        if (idFromUrl) {
+          orderIdEl.textContent = '订单编号：' + idFromUrl;
+          showEmpty(customerTable, '订单详情已发送给商家，本设备未保存订单明细。');
+          showEmpty(orderTable, '如需核对订单，请联系我们并提供订单编号。');
+        } else {
+          document.querySelector('#orderBox h1').textContent = '没有找到订单信息';
+          document.querySelector('#orderBox p').textContent = '请先在订购页面提交订单。';
+          orderIdEl.textContent = '';
+          showEmpty(customerTable, '暂无信息');
+          showEmpty(orderTable, '暂无信息');
         }
-
-        table.innerHTML = html || "<tr><td colspan='2'>暂无信息</td></tr>";
+        return;
       }
 
-      renderTable(customerInfoTable, customerFields, "customer");
-      renderTable(orderInfoTable, orderFields, "order");
+      orderIdEl.textContent = '订单编号：' + order.orderId;
 
-      // 发送订单邮件
-      function sendOrderEmail() {
-        const params = {
-          order_id: document.getElementById("orderId").innerText,
-          customer_name: urlParams.get("customerName") || "未知用户",
-          phone: urlParams.get("phone") || "",
-          product: urlParams.get("product") || "",
-          quantity: urlParams.get("quantity") || "",
-          address: document.getElementById("fullAddress")?.innerText || "未填写",
-          notes: urlParams.get("notes") || ""
-        };
-
-        emailjs.send("service_6q2tc8m", "template_npq8364", params)
-          .then(function(response) {
-            console.log("邮件发送成功", response.status, response.text);
-          }, function(error) {
-            console.error("邮件发送失败", error);
-          });
-      }
-
-      // 页面加载完成后自动发送邮件
-      sendOrderEmail();
-    });
-
-    // 复制地址功能
-    function copyAddress() {
-      const text = document.getElementById("fullAddress").innerText;
-      navigator.clipboard.writeText(text).then(() => {
-        alert("地址已复制到剪贴板！");
-      }).catch(() => {
-        alert("复制失败，请手动选择并复制。");
+      // 客户信息
+      addRow(customerTable, '收货人姓名', order.customerName);
+      addRow(customerTable, '联系电话', order.phone);
+      addRow(customerTable, '省', order.province);
+      addRow(customerTable, '市/县', order.city);
+      addRow(customerTable, '乡/镇', order.town);
+      addRow(customerTable, '街道', order.street);
+      addRow(customerTable, '门牌号', order.number);
+      var addrCell = addRow(customerTable, '完整收货地址', order.address, 'fullAddress');
+      var copyBtn = document.createElement('button');
+      copyBtn.type = 'button'; copyBtn.className = 'btn-copy'; copyBtn.textContent = '复制';
+      copyBtn.addEventListener('click', function () {
+        var text = document.getElementById('fullAddress').textContent;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text)
+            .then(function () { alert('地址已复制到剪贴板！'); })
+            .catch(function () { window.prompt('复制失败，请手动复制：', text); });
+        } else {
+          window.prompt('请手动复制地址：', text);
+        }
       });
-    }
+      addrCell.appendChild(copyBtn);
+
+      // 订单信息（空的可选项不显示）
+      addRow(orderTable, '产品型号', order.product);
+      addRow(orderTable, '数量', String(order.quantity));
+      if (order.customization) addRow(orderTable, '改造定制需求', order.customization);
+      if (order.notes) addRow(orderTable, '订单备注', order.notes);
+      addRow(orderTable, '下单时间', order.orderTime);
+    })();
   </script>
 </body>
 </html>

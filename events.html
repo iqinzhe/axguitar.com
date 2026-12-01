@@ -198,7 +198,7 @@
             image: "images/0example0.jpg",
             description: "我们的自然扭曲设计能够与人体实现更无缝的交互。其符合人体工程学的设计提高了手部、腕部和手臂的效率，降低了患上腕管综合症和肌肉腱炎等重复性劳损的风险。还能减轻对此类患者的伤害。",
             cta: "预约参加发布会",
-            ctaLink: "contact.html" ,// 添加链接属性
+            ctaLink: "contact.html" ,// 预约入口：渲染时会自动附带 ?appointment=活动名，联系页据此预填主题
             isNew: true // 标记是否为最新活动
         },
         // ======================
@@ -216,7 +216,7 @@
             image: "images/0example0.jpg",
             description: "AX E series  新增了绗缝枫木面板和配套的绗缝枫木琴头。这款贝斯精致的美学设计赋予了它舞台演出般的风格和可靠的品质。AX E series 拥有 24 品、34英寸有效弦长和宽薄枫木琴颈，演奏舒适，令人爱不释手。85/15 \"S\" 双线圈拾音器和三档拨片开关，搭配推拉式线圈音色控制，带来多功能性和全频音色。它是一款适合巡演音乐家、专业乐手和家庭吉他手使用的乐器。",
             cta: "预约参加发布会",
-            ctaLink: "contact.html" ,// 添加链接属性
+            ctaLink: "contact.html" ,// 预约入口：渲染时会自动附带 ?appointment=活动名，联系页据此预填主题
             isNew: false // 标记是否为最新活动
         }
         // ======================
@@ -230,8 +230,9 @@
     // 工具函数：格式化日期
     // ======================
     function formatDate(dateStr) {
-        const date = new Date(dateStr);
-        return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+        // 手动拆分 YYYY-MM-DD，避免 new Date() 按 UTC 解析导致部分时区显示成前一天
+        const [y, m, d] = dateStr.split('-').map(Number);
+        return `${y}年${m}月${d}日`;
     }
 
     // ======================
@@ -245,7 +246,7 @@
 
         // 1. 按日期降序排序（最新在最前）
         const sortedEvents = [...events].sort((a, b) => {
-            return new Date(b.date) - new Date(a.date);
+            return b.date.localeCompare(a.date);   // YYYY-MM-DD 可直接按字符串比较
         });
 
         // 2. 动态生成HTML
@@ -261,7 +262,7 @@
                         ${formatDate(event.date)} | ${event.location}
                     </div>
                     <p class="event-description">${event.description}</p>
-                    <a href="${event.ctaLink}" class="btn">${event.cta} &rarr;</a>
+                    <a href="${event.ctaLink}?appointment=${encodeURIComponent(event.title)}" class="btn">${event.cta} &rarr;</a>
                 </div>
             `;
             container.appendChild(card);

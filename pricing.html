@@ -2,22 +2,16 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
   <title>AX斧标贝斯 | 在线订购</title>
   <link href="css/main.css" rel="stylesheet"/>
+  <!-- 邮件发送模块（直接调用 EmailJS 接口） -->
+  <script src="js/mail.js" defer></script>
   <style>
-
-    body {
-      background: rgb(128, 128, 128);
-      color: #fff;
-      font-family: Arial, sans-serif;
-      margin: 0;
-      padding-top: 45px;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-    main { flex: 1; padding: 20px; max-width: 700px; margin: 0 auto; }
+    /* 注意：这里不再覆盖 body 的 background / padding-top / margin。
+       原来的 body{padding-top:45px} 比顶栏（64px）还矮，表单标题会被顶栏盖住；
+       background 也会和全站渐变背景冲突。统一交给 css/main.css */
+    main { flex: 1 0 auto; width: 100%; padding: 12px 20px 20px; max-width: 700px; margin: 0 auto; }
 
     h2 { text-align: center; margin-bottom: 20px; }
     form {
@@ -28,7 +22,7 @@
     label { display: block; margin: 10px 0 5px; font-weight: bold; }
     input, select, textarea {
       width: 100%; padding: 10px; border: none; border-radius: 4px;
-      margin-bottom: 15px; font-size: 14px;
+      margin-bottom: 15px; font-size: 16px;      /* 16px：避免 iPhone 聚焦输入框时自动放大页面 */
     }
     textarea { resize: vertical; min-height: 80px; }
     .form-actions { text-align: center; }
@@ -38,15 +32,17 @@
       font-size: 16px; cursor: pointer;
     }
     .submit-button:hover { background: #339af0; }
-    .back-link {
-      display: inline-block; margin-top: 15px;
-      color: #ccc; text-decoration: none;
-    }
+    .submit-button:disabled { opacity: 0.6; cursor: not-allowed; }
     .address-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
     }
+    .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }  /* 蜜罐 */
+
+    .form-message { display: none; margin-top: 15px; padding: 10px; border-radius: 4px; white-space: pre-line; }
+    .form-message.sending { display: block; background: rgba(255,255,255,0.12); }
+    .form-message.error   { display: block; background: rgba(255,70,70,0.28); }
   </style>
 </head>
 
@@ -96,50 +92,53 @@
 
   <main>
     <h2>在线订购</h2>
-    <form id="orderForm">
+    <form id="orderForm" novalidate>
+      <!-- 蜜罐字段：机器人会自动填写，真人看不到；有内容就不真正提交 -->
+      <div class="hp" aria-hidden="true">
+        <label>网址<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+      </div>
+
       <!-- 订购人信息 -->
       <label for="customerName">收货人 *</label>
-      <input type="text" id="customerName" name="customerName" required>
+      <input type="text" id="customerName" name="customerName" required maxlength="50" autocomplete="name">
 
       <label for="phone">联系电话 *</label>
-      <input type="tel" id="phone" name="phone" required pattern="[0-9+ -]{6,15}" placeholder="例如: +62 812345678">
+      <input type="tel" id="phone" name="phone" required pattern="[0-9+ \-]{6,20}"
+             title="请输入 6-20 位电话号码，可包含 + 、空格和 -"
+             placeholder="例如: +62 812345678" autocomplete="tel">
 
       <label>收货地址 *</label>
       <div class="address-grid">
-        <input type="text" id="province" name="province" placeholder="省" required>
-        <input type="text" id="city" name="city" placeholder="市 / 县" required>
+        <input type="text" id="province" name="province" placeholder="省" required maxlength="40">
+        <input type="text" id="city" name="city" placeholder="市 / 县" required maxlength="40">
       </div>
       <div class="address-grid">
-        <input type="text" id="town" name="town" placeholder="乡 / 镇" required>
-        <input type="text" id="street" name="street" placeholder="街道" required>
+        <input type="text" id="town" name="town" placeholder="乡 / 镇" required maxlength="40">
+        <input type="text" id="street" name="street" placeholder="街道" required maxlength="60">
       </div>
-      <input type="text" id="number" name="number" placeholder="门牌号" required>
+      <input type="text" id="number" name="number" placeholder="门牌号" required maxlength="40">
 
-      <!-- 产品选择 -->
+      <!-- 产品选择：选项由脚本根据 data/a~f.json 自动生成，保证和产品页的型号名称一致 -->
       <label for="product">选择型号 *</label>
       <select id="product" name="product" required>
-        <option value="">请选择型号</option>
-        <option value="A1 Model">A1 Model</option>
-        <option value="B1 Model">B1 Model</option>
-        <option value="B2 Model">B2 Model</option>
-        <option value="C1 Mini Bass">C1 Mini Bass</option>
-        <option value="C2 Travel Bass">C2 Travel Bass</option>
-        <option value="Model D">Model D</option>
+        <option value="">加载型号中…</option>
       </select>
 
       <label for="quantity">数量 *</label>
-      <input type="number" id="quantity" name="quantity" min="1" value="1" required>
+      <input type="number" id="quantity" name="quantity" min="1" max="99" step="1" value="1" required inputmode="numeric">
 
       <!-- 额外说明 -->
       <label for="customization">定制要求</label>
-      <textarea id="customization" name="customization" placeholder="例如：刻字，换配件、特殊颜色等"></textarea>
+      <textarea id="customization" name="customization" maxlength="1000" placeholder="例如：刻字，换配件、特殊颜色等"></textarea>
 
       <label for="notes">订单备注</label>
-      <textarea id="notes" name="notes"></textarea>
+      <textarea id="notes" name="notes" maxlength="1000"></textarea>
 
       <div class="form-actions">
-        <button type="submit" class="submit-button">提交订单</button>
-    </div>
+        <button type="submit" class="submit-button" id="submitBtn">提交订单</button>
+      </div>
+      <div id="formMessage" class="form-message" role="status" aria-live="polite"></div>
+    </form>
   </main>
 
 <!-- 底部栏 -->
@@ -148,27 +147,166 @@
 <img alt="AX斧标贝斯 Logo" class="site-footer__logo" src="images/logo.png"/>
 </footer>
 <script src="/js/main.js"></script>
-</body>
-</html>
 
-  <!-- 脚本 -->
-  <script src="main.js"></script>
-  <script>
-    // 捕获 URL 参数，自动填充产品型号
-    const urlParams = new URLSearchParams(window.location.search);
-    const productId = urlParams.get('product');
-    if (productId) document.getElementById('product').value = productId;
+<script>
+  /**
+   * 订购页逻辑
+   * 1) 型号下拉：读取 data/a~f.json 生成，并根据 ?product= 自动选中
+   * 2) 提交：校验 → 生成订单号 → 通过 AXMail 把订单发到邮箱 → 成功后跳转确认页
+   *    （只有邮件真的发出去才跳转；失败会留在本页并显示原因，不会出现「页面显示成功但商家没收到」）
+   * 3) 订单信息放在 sessionStorage 里传给确认页，不再放进网址
+   *    （原来放在网址里：姓名、电话、住址会留在浏览器历史记录里，转发链接还会泄露）
+   */
+  (function () {
+    var form = document.getElementById('orderForm');
+    var box = document.getElementById('formMessage');
+    var btn = document.getElementById('submitBtn');
+    var select = document.getElementById('product');
+    var sending = false;
 
-    // 提交逻辑
-    document.getElementById('orderForm').addEventListener('submit', function(e) {
+    // ---------- 1. 型号下拉 ----------
+    // 数据文件读取失败时使用的备用列表（和 data/*.json 当前内容一致）
+    var FALLBACK = [
+      { name: 'Series A', models: ['A1-超短726', 'A2-迷你762', 'A3-中性812.8'] },
+      { name: 'Series B', models: ['B1-P贝斯', 'B2-J贝斯', 'B3-M贝斯'] },
+      { name: 'Series C', models: ['C1-连体4S', 'C2-连体5S', 'C3-连体6S'] },
+      { name: 'Series D', models: ['Astra-5 870', 'Atlas-5 940'] },
+      { name: 'Series E', models: ['Model E'] },
+      { name: 'Series F 电吉他', models: ['F1-固定双桥-625-22F', 'F2-固定单桥-635-22F', 'F3-单摇-635-24F', 'F4-双摇-648-24F', 'F5-strat-648-22F', 'F6-tele-648-22F'] }
+    ];
+
+    function loadSeries() {
+      return Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map(function (id) {
+        return fetch('data/' + id + '.json')
+          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+          .then(function (d) {
+            var s = d.series[0];
+            return { name: s.name, models: s.models.map(function (m) { return m.name; }) };
+          })
+          .catch(function () { return null; });
+      })).then(function (list) {
+        list = list.filter(Boolean);
+        return list.length ? list : FALLBACK;
+      });
+    }
+
+    function fillSelect(seriesList) {
+      select.textContent = '';
+      var first = document.createElement('option');
+      first.value = ''; first.textContent = '请选择型号';
+      select.appendChild(first);
+
+      seriesList.forEach(function (s) {
+        var group = document.createElement('optgroup');
+        group.label = s.name;
+        s.models.forEach(function (name) {
+          var opt = document.createElement('option');
+          opt.value = name; opt.textContent = name;
+          group.appendChild(opt);
+        });
+        select.appendChild(group);
+      });
+
+      // 从产品页点「订购」跳转过来时，自动选中对应型号
+      var wanted = new URLSearchParams(location.search).get('product');
+      if (wanted) {
+        select.value = wanted;
+        if (select.value !== wanted) {            // 列表里没有这个型号：临时加一项，保证不会丢
+          var extra = document.createElement('option');
+          extra.value = wanted; extra.textContent = wanted;
+          select.insertBefore(extra, select.children[1]);
+          select.value = wanted;
+        }
+      }
+    }
+
+    loadSeries().then(fillSelect);
+
+    // ---------- 2. 工具函数 ----------
+    function showMessage(text, type) {
+      box.textContent = text;
+      box.className = 'form-message ' + type;
+    }
+    function pad(n, len) { return String(n).padStart(len || 2, '0'); }
+
+    // 订单号：AX + 日期 + 时分秒 + 2 位随机数，例如 AX20261201-153045-27
+    function generateOrderId() {
+      var d = new Date();
+      return 'AX' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' +
+             pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '-' +
+             pad(Math.floor(Math.random() * 100));
+    }
+
+    // ---------- 3. 提交 ----------
+    form.addEventListener('submit', function (e) {
       e.preventDefault();
-      const formData = new FormData(this);
-      const orderTime = new Date().toLocaleString();
-      const params = new URLSearchParams(formData);
-      params.append("orderTime", orderTime);
-      window.location.href = "order-confirm.html?" + params.toString();
+      if (sending) return;
+
+      if (!form.checkValidity()) { form.reportValidity(); return; }
+
+      var f = form.elements;
+
+      // 蜜罐有内容 = 机器人，直接忽略
+      if (f.website.value) return;
+
+      if (typeof AXMail === 'undefined') {
+        showMessage('邮件组件加载失败，请刷新页面重试。', 'error');
+        return;
+      }
+
+      var qty = parseInt(f.quantity.value, 10);
+      if (!(qty >= 1 && qty <= 99)) {
+        showMessage('数量请填写 1 ~ 99 之间的整数。', 'error');
+        return;
+      }
+
+      var v = function (name) { return f[name].value.trim(); };
+
+      var order = {
+        orderId: generateOrderId(),
+        orderTime: new Date().toLocaleString('zh-CN'),
+        customerName: v('customerName'),
+        phone: v('phone'),
+        province: v('province'), city: v('city'), town: v('town'), street: v('street'), number: v('number'),
+        product: v('product'),
+        quantity: qty,
+        customization: v('customization'),
+        notes: v('notes')
+      };
+      order.address = [order.province, order.city, order.town, order.street, order.number].filter(Boolean).join(' ');
+
+      // 邮件模板（template_npq8364）变量：order_id / customer_name / phone / product / quantity / address / notes
+      // 定制要求并入 notes，这样即使模板里没有 {{customization}}，内容也不会丢
+      var params = {
+        order_id: order.orderId,
+        customer_name: order.customerName,
+        phone: order.phone,
+        product: order.product,
+        quantity: String(order.quantity),
+        address: order.address,
+        notes: order.notes + (order.customization ? (order.notes ? '\n' : '') + '【定制要求】' + order.customization : ''),
+        customization: order.customization,
+        order_time: order.orderTime
+      };
+
+      sending = true;
+      btn.disabled = true;
+      btn.textContent = '提交中…';
+      showMessage('正在提交订单…', 'sending');
+
+      AXMail.send('order', params)
+        .then(function () {
+          try { sessionStorage.setItem('axOrder', JSON.stringify(order)); } catch (err) { /* 隐私模式可能不可用，确认页会降级处理 */ }
+          location.href = 'order-confirm.html?id=' + encodeURIComponent(order.orderId);
+        })
+        .catch(function (err) {
+          showMessage('订单提交失败：' + AXMail.format(err) + '\n您填写的内容已保留，可以直接重试；也可以通过「联系我们」页面联系我们。', 'error');
+          sending = false;
+          btn.disabled = false;
+          btn.textContent = '提交订单';
+        });
     });
-  </script>
+  })();
+</script>
 </body>
 </html>
-
